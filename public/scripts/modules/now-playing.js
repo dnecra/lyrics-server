@@ -4,6 +4,7 @@ import { fetchLyrics, updateLyricsDisplay } from './lyric.js';
 import { refreshLyricDynamicTheme } from './lyric-dynamic-theme.js?v=2';
 
 const FALLBACK_ALBUM_COVER_SRC = '/icons/album-cover-placeholder.png';
+const LOCAL_PROGRESS_INTERVAL_MS = 250;
 
 function getLyricsSongInfoElements() {
     return {
@@ -217,9 +218,9 @@ function replayAmbientBgReveal(ambientBg) {
 }
 
 function stopProgressTracking() {
-    if (state.progressRaf) {
-        cancelAnimationFrame(state.progressRaf);
-        state.progressRaf = null;
+    if (state.progressTimer) {
+        clearInterval(state.progressTimer);
+        state.progressTimer = null;
     }
 }
 
@@ -267,32 +268,21 @@ function startProgressTracking(songData) {
 
     if (state.currentSongData.isPaused) return;
 
-    // rAF keeps updates aligned with paint (and pauses automatically when the
-    // window is hidden), unlike the old 250 ms setInterval.
-    const tick = () => {
-        const song = state.currentSongData;
-        if (!song || song.isPaused) {
-            state.progressRaf = null;
-            return;
-        }
-        state.progressRaf = requestAnimationFrame(tick);
+    state.progressTimer = setInterval(() => {
+        if (!state.currentSongData || state.currentSongData.isPaused) return;
 
         const now = Date.now();
-        const duration = Number(song.songDuration) || 0;
+        const duration = Number(state.currentSongData.songDuration) || 0;
         let nextElapsed = getEstimatedElapsedSeconds(now);
 
-        if (duration > 0 && nextElapsed >= duration) {
-            song.elapsedSeconds = duration;
-            updateLyricsDisplay(duration);
+        if (duration > 0 && nextElapsed > duration) {
+            nextElapsed = duration;
             stopProgressTracking();
-            return;
         }
 
-        song.elapsedSeconds = nextElapsed;
+        state.currentSongData.elapsedSeconds = nextElapsed;
         updateLyricsDisplay(nextElapsed);
-    };
-
-    state.progressRaf = requestAnimationFrame(tick);
+    }, LOCAL_PROGRESS_INTERVAL_MS);
 }
 
 // ---------------------------------------------------------------------------

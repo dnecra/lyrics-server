@@ -22,7 +22,7 @@ export const state = {
     
     // Timers
     lyricsTimer: null,
-    progressRaf: null,
+    progressTimer: null,
     // Queue (main app only)
     rawQueueData: null,
     processedQueueData: null,

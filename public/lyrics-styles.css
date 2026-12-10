@@ -1450,9 +1450,6 @@ body.window-resizing #close-window-control {
   min-height: var(--lyrics-viewport-height) !important;
   overflow-y: scroll !important;
   overflow-x: hidden !important;
-  /* The JS rAF animation drives scrollTop; native smooth scrolling would
-     fight it and make the motion stutter. */
-  scroll-behavior: auto !important;
   padding-top: calc(var(--lyrics-viewport-height) * 0.5) !important;
   padding-bottom: 0 !important;
   -webkit-mask-image: var(--lyrics-edge-mask-vertical) !important;

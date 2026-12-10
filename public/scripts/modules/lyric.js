@@ -8,9 +8,6 @@ const FINAL_BLANK_TARGET_GAP_SECONDS = 5;
 const LYRICS_OFFSET_SECONDS = -1;
 const AUTO_CENTER_TOLERANCE_PX = 6;
 const AUTO_CENTER_RETARGET_DEADZONE_PX = 8;
-const REDUCED_MOTION_QUERY = typeof window !== 'undefined' && window.matchMedia
-    ? window.matchMedia('(prefers-reduced-motion: reduce)')
-    : null;
 let lyricLineElements = [];
 let lyricsRenderVersion = 0;
 let lastStableLyricEffectiveTime = null;
@@ -104,8 +101,6 @@ function beginLyricModeSwitchMask() {
 function endLyricModeSwitchMaskSoon() {
     const lyricsContainer = document.getElementById('lyrics-container');
     if (!lyricsContainer) return;
-    // Called on every progress tick; only do work when a switch mask exists.
-    if (!lyricsContainer.classList.contains('mode-switching')) return;
     cancelPendingLyricModeReveal();
     lyricModeSwitchRevealFrame = requestAnimationFrame(() => {
         lyricModeSwitchRevealFrame = requestAnimationFrame(() => {
@@ -286,6 +281,24 @@ function shouldShowLineForDisplayMode(mode, currentIndex, lineIndex) {
     return true;
 }
 
+function restoreNaturalLyricDomOrder(lines) {
+    if (!Array.isArray(lines) || lines.length === 0) return;
+    const parent = lines[0]?.parentElement;
+    if (!parent) return;
+
+    [...lines]
+        .sort((a, b) => {
+            const aIndex = Number.parseInt(a?.dataset?.index || '-1', 10);
+            const bIndex = Number.parseInt(b?.dataset?.index || '-1', 10);
+            return aIndex - bIndex;
+        })
+        .forEach((line) => {
+            if (line?.parentElement === parent) {
+                parent.appendChild(line);
+            }
+        });
+}
+
 export function getLyricDisplayMode() {
     return currentLyricDisplayMode;
 }
@@ -356,10 +369,9 @@ function getStableCenterTargetTop(lineElement, scrollContainer) {
 
     // For wrapped multi-line blocks align to the first rendered row only,
     // not the vertical midpoint of the whole block height.
-    const rect = lineElement.getBoundingClientRect();
     const computedStyle = window.getComputedStyle(lineElement);
-    const lineHeightPx = parseFloat(computedStyle.lineHeight) || rect.height;
-    const singleRowHeight = Math.min(lineHeightPx, rect.height);
+    const lineHeightPx = parseFloat(computedStyle.lineHeight) || lineElement.getBoundingClientRect().height;
+    const singleRowHeight = Math.min(lineHeightPx, lineElement.getBoundingClientRect().height);
 
     // Center the first row in the viewport. The CSS padding-top/bottom on
     // .scroll-line-mode guarantees even the first and last lines are reachable.
@@ -374,7 +386,7 @@ function smoothScrollContainerTo(container, targetTop, behavior = 'smooth') {
     if (!container) return;
     if (Math.abs((container.scrollTop || 0) - targetTop) <= AUTO_CENTER_TOLERANCE_PX) return;
 
-    if (behavior !== 'smooth' || REDUCED_MOTION_QUERY?.matches) {
+    if (behavior !== 'smooth') {
         const existingAnimation = activeScrollAnimations.get(container);
         if (existingAnimation?.rafId) {
             cancelAnimationFrame(existingAnimation.rafId);
@@ -474,8 +486,7 @@ function applyWordDelaySequence(words, staggerSeconds) {
     if (!words || words.length === 0) return;
     words.forEach((word, index) => {
         const delay = `${(index * staggerSeconds).toFixed(3)}s`;
-        // Do not set will-change here: it would promote every word of every
-        // line that ever becomes active and never release the layers.
+        word.style.willChange = 'opacity, transform';
         word.style.setProperty('--word-reveal-delay', delay);
         word.style.transitionDelay = '0s';
         word.style.animationDelay = delay;
@@ -877,6 +888,7 @@ export function updateLyricsDisplay(currentTime, options = {}) {
     if (!lyricsContainer) return;
 
     const displayMode = normalizeLyricDisplayMode(currentLyricDisplayMode);
+    updateLyricDisplayModeDomState(displayMode);
     const isExpanded = lyricsContainer.classList.contains('expanded');
 
     const hasActiveLineChanged = lastRenderedLyricIndex !== currentIndex;
@@ -886,8 +898,6 @@ export function updateLyricsDisplay(currentTime, options = {}) {
         endLyricModeSwitchMaskSoon();
         return;
     }
-
-    updateLyricDisplayModeDomState(displayMode);
 
     const shouldAnimateActiveLine = hasActiveLineChanged;
     let lines = lyricLineElements;
@@ -942,16 +952,22 @@ export function updateLyricsDisplay(currentTime, options = {}) {
         lines.forEach((line, index) => {
             const wasCurrent = line.classList.contains('current');
             const shouldHideAfterBlank = shouldApplyBlankCutoff && index < activeBlankCutoffIndex;
-
-            line.classList.remove('current', 'activating-current', 'leaving-current');
+            line.classList.remove('current', 'previous', 'upcoming', 'before', 'after', 'far-before', 'far-after', 'activating-current');
+            line.classList.remove('fixed-secondary');
             if (!shouldHideAfterBlank) {
                 line.classList.remove('hidden-after-blank');
                 line.classList.remove('blank-fade-pending');
             }
             clearScheduledFixedLineHide(line);
             cancelScheduledScrollBlankFade(line);
+            const relation = getLyricLineRelation(currentIndex, index);
+            line.dataset.lineRelation = relation;
 
-            if (index === currentIndex) {
+            if (index < currentIndex) {
+                line.classList.add('previous');
+            } else if (index > currentIndex) {
+                line.classList.add('upcoming');
+            } else {
                 line.classList.add('current');
                 if (shouldAnimateActiveLine) {
                     if (displayMode !== 'scroll') {
@@ -959,11 +975,29 @@ export function updateLyricsDisplay(currentTime, options = {}) {
                     }
                     applyActiveWordStagger(line);
                 }
-            } else if (shouldAnimateActiveLine && index === previousActiveIndex && wasCurrent) {
+                line.classList.remove('leaving-current');
+            }
+
+            if (index !== currentIndex && shouldAnimateActiveLine && index === previousActiveIndex && wasCurrent) {
                 const shouldUseLeavingCurrent = !(displayMode === 'scroll' && shouldHideAfterBlank);
                 if (shouldUseLeavingCurrent) {
                     line.classList.add('leaving-current');
                     pendingLeavingCurrentLines.push(line);
+                } else {
+                    line.classList.remove('leaving-current');
+                }
+            }
+
+            if (!isExpanded) {
+                const position = index - currentIndex;
+                if (position === -1) {
+                    line.classList.add('after');
+                } else if (position === 1) {
+                    line.classList.add('before');
+                } else if (position < -1) {
+                    line.classList.add('far-before');
+                } else if (position > 1) {
+                    line.classList.add('far-after');
                 }
             }
 
@@ -996,8 +1030,12 @@ export function updateLyricsDisplay(currentTime, options = {}) {
 
         scheduleLeavingCurrentRelease(pendingLeavingCurrentLines);
 
-        if (displayMode !== 'scroll' && shouldAnimateActiveLine) {
-            queueActivatingCurrentCleanup(lines);
+        if (displayMode !== 'scroll') {
+            if (shouldAnimateActiveLine) {
+                queueActivatingCurrentCleanup(lines);
+            }
+        } else {
+            restoreNaturalLyricDomOrder(lines);
         }
 
         if ((hasActiveLineChanged || hasDisplayModeChanged || hasExpandedModeChanged) && displayMode === 'scroll') {
@@ -1024,6 +1062,13 @@ export function updateLyricsDisplay(currentTime, options = {}) {
     lastRenderedLyricsExpanded = isExpanded;
     lastRenderedLyricDisplayMode = displayMode;
     endLyricModeSwitchMaskSoon();
+}
+
+export function getLyricLineRelation(currentIndex, lineIndex) {
+    if (!Number.isFinite(currentIndex) || !Number.isFinite(lineIndex)) return 'unknown';
+    if (lineIndex < currentIndex) return 'after';
+    if (lineIndex > currentIndex) return 'before';
+    return 'current';
 }
 
 // ------------------------------------------------------------

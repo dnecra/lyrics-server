@@ -520,7 +520,8 @@ function getConfiguredLyricsMinWidthPx() {
 }
 
 // ── Playback clock ────────────────────────────────────────────────────────────
-let progressRaf = null;
+const LOCAL_PROGRESS_INTERVAL_MS = 250;
+let progressTimer = null;
 let playbackStartedAtMs = 0;
 let playbackBaseElapsedSeconds = 0;
 
@@ -586,65 +587,39 @@ function bootstrapStaticSong() {
 }
 
 function startProgressTracking() {
-    if (progressRaf) cancelAnimationFrame(progressRaf);
+    if (progressTimer) clearInterval(progressTimer);
     playbackStartedAtMs = Date.now();
     playbackBaseElapsedSeconds = 0;
-
-    // rAF keeps the demo clock aligned with paint instead of a drifting 250 ms
-    // interval, and stops automatically once the sample finishes.
-    const tick = () => {
-        if (!state.currentSongData) {
-            progressRaf = null;
-            return;
-        }
-        if (state.currentSongData.isPaused) {
-            progressRaf = requestAnimationFrame(tick);
-            return;
-        }
+    progressTimer = setInterval(() => {
+        if (!state.currentSongData) return;
+        if (state.currentSongData.isPaused) return;
         const elapsed = getElapsedSeconds();
         state.currentSongData.elapsedSeconds = elapsed;
         state.currentSongData.isPaused = false;
         updateLyricsDisplay(elapsed);
-        progressRaf = elapsed >= DUMMY_DURATION ? null : requestAnimationFrame(tick);
-    };
-    progressRaf = requestAnimationFrame(tick);
+    }, LOCAL_PROGRESS_INTERVAL_MS);
 }
 
 // ── Viewport / sizing ─────────────────────────────────────────────────────────
-function setStylePropertyIfChanged(element, name, value) {
-    if (!element) return;
-    if (element.style.getPropertyValue(name) === value) return;
-    element.style.setProperty(name, value);
-}
-
 function syncLyricsViewportHeight() {
     syncCenterViewportMaxHeight();
     const root = document.documentElement;
     const lyricsContainer = document.getElementById('lyrics-container');
     if (!root || !lyricsContainer) return;
-
-    // Batch reads before writes to avoid layout thrashing.
+    const visibleLines = parseFloat(getComputedStyle(root).getPropertyValue('--lyrics-visible-lines')) || 3;
+    const allLines = Array.from(lyricsContainer.querySelectorAll('#synced-lyrics .lyric-line, #plain-lyrics .lyric-line'))
+        .filter(line => line && line.getClientRects().length > 0);
     const rootStyles = getComputedStyle(root);
-    const visibleLines = parseFloat(rootStyles.getPropertyValue('--lyrics-visible-lines')) || 3;
+    const measuredRowHeights = allLines.slice(0, 12).map(line => {
+        const styles = getComputedStyle(line);
+        return line.getBoundingClientRect().height + Math.max(0, parseFloat(styles.marginTop) || 0) + Math.max(0, parseFloat(styles.marginBottom) || 0);
+    }).filter(v => Number.isFinite(v) && v > 0);
     const fallbackLineHeight = parseFloat(rootStyles.getPropertyValue('--lyric-line-height')) || 40;
     const fallbackGap = parseFloat(rootStyles.getPropertyValue('--lyrics-line-gap'))
         || parseFloat(rootStyles.getPropertyValue('--lyrics-line-outer-gap'))
         || 16;
-    const allLines = Array.from(lyricsContainer.querySelectorAll('#synced-lyrics .lyric-line, #plain-lyrics .lyric-line'))
-        .filter(line => line && line.getClientRects().length > 0);
-    const measuredRowHeights = allLines.slice(0, 12)
-        .map(line => line.getBoundingClientRect().height || 0)
-        .filter(v => Number.isFinite(v) && v > 0);
-    let rowGap = fallbackGap;
-    if (allLines[0]) {
-        const firstLineStyles = getComputedStyle(allLines[0]);
-        rowGap = Math.max(0, parseFloat(firstLineStyles.marginTop) || 0)
-            + Math.max(0, parseFloat(firstLineStyles.marginBottom) || 0);
-    }
-    const singleRowHeight = measuredRowHeights.length > 0
-        ? Math.max(...measuredRowHeights) + rowGap
-        : (fallbackLineHeight + fallbackGap);
-    setStylePropertyIfChanged(root, '--lyrics-viewport-height', `${Math.max(1, Math.round(singleRowHeight * visibleLines))}px`);
+    const singleRowHeight = measuredRowHeights.length > 0 ? Math.max(...measuredRowHeights) : (fallbackLineHeight + fallbackGap);
+    root.style.setProperty('--lyrics-viewport-height', `${Math.max(1, Math.round(singleRowHeight * visibleLines))}px`);
 }
 
 function syncCenterViewportMaxHeight() {
@@ -657,27 +632,17 @@ function syncCenterViewportMaxHeight() {
     const viewportHeight = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
     const songInfoHeight = songInfo?.getBoundingClientRect?.().height || 0;
     const controlsHeight = Math.max(44, widthControl?.getBoundingClientRect?.().height || 0);
-    setStylePropertyIfChanged(root, '--lyrics-song-info-height', `${Math.round(songInfoHeight)}px`);
     const isCenter = !!layoutContainer?.classList.contains('position-center');
     const reservedHeight = isCenter
         ? (songInfoHeight + controlsHeight + 96)
         : 96;
     const safeMaxHeight = Math.max(180, Math.floor(viewportHeight - reservedHeight));
-    setStylePropertyIfChanged(root, '--lyrics-center-max-height', `${safeMaxHeight}px`);
+    root.style.setProperty('--lyrics-center-max-height', `${safeMaxHeight}px`);
 }
 
 function scheduleViewportSync() {
     syncLyricsViewportHeight();
     requestAnimationFrame(() => syncLyricsViewportHeight());
-}
-
-function captureCurrentActiveLyricIndex() {
-    const lyricsContainer = document.getElementById('lyrics-container');
-    if (!lyricsContainer) return -1;
-    const activeLine = lyricsContainer.querySelector('#synced-lyrics .lyric-line.current, #plain-lyrics .lyric-line.current');
-    if (!activeLine) return -1;
-    const index = Number.parseInt(activeLine.dataset.index || '-1', 10);
-    return Number.isFinite(index) ? index : -1;
 }
 
 function runViewportSyncAndRecenter() {
