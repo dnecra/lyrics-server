@@ -561,8 +561,23 @@ function syncAmbientBgScreenMetrics() {
 
     // Oversize the ambient layer relative to the full display so window resize
     // does not keep changing the blur surface at the viewport edges.
-    root.style.setProperty('--ambient-bg-screen-width', `${Math.round(screenWidth * 1.35)}px`);
-    root.style.setProperty('--ambient-bg-screen-height', `${Math.round(screenHeight * 1.35)}px`);
+    setStylePropertyIfChanged(root, '--ambient-bg-screen-width', `${Math.round(screenWidth * 1.35)}px`);
+    setStylePropertyIfChanged(root, '--ambient-bg-screen-height', `${Math.round(screenHeight * 1.35)}px`);
+}
+
+/**
+ * Writing an identical inline style still invalidates style/layout, and many
+ * of these sync functions run from ResizeObserver callbacks.
+ */
+function setStylePropertyIfChanged(element, name, value, priority = '') {
+    if (!element) return;
+    if (
+        element.style.getPropertyValue(name) === value
+        && element.style.getPropertyPriority(name) === priority
+    ) {
+        return;
+    }
+    element.style.setProperty(name, value, priority);
 }
 
 function applyBaseSizing() {
@@ -618,14 +633,14 @@ function syncLyricsViewportHeight() {
         ? Math.max(...measuredRowHeights) + rowGap
         : (fallbackLineHeight + fallbackGap);
     const viewportHeight = Math.max(1, Math.round(singleRowHeight * visibleLines));
-    root.style.setProperty('--lyrics-viewport-height', `${viewportHeight}px`);
+    setStylePropertyIfChanged(root, '--lyrics-viewport-height', `${viewportHeight}px`);
 
     // Keep edge feather proportional to the live viewport height so resizing
     // lyric font size does not leave the mask looking stale or overextended.
     const edgeFadeSize = Math.max(24, Math.min(128, Math.round(viewportHeight * 0.22)));
     const edgeFadeSizeTop = Math.max(edgeFadeSize, Math.round(edgeFadeSize * 1.5));
-    root.style.setProperty('--lyrics-edge-fade-size', `${edgeFadeSize}px`);
-    root.style.setProperty('--lyrics-edge-fade-size-top', `${edgeFadeSizeTop}px`);
+    setStylePropertyIfChanged(root, '--lyrics-edge-fade-size', `${edgeFadeSize}px`);
+    setStylePropertyIfChanged(root, '--lyrics-edge-fade-size-top', `${edgeFadeSizeTop}px`);
 }
 
 function syncCenterViewportMaxHeight() {
@@ -638,13 +653,13 @@ function syncCenterViewportMaxHeight() {
     const viewportHeight = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
     const songInfoHeight = songInfo?.getBoundingClientRect?.().height || 0;
     const controlsHeight = Math.max(44, widthControl?.getBoundingClientRect?.().height || 0);
-    root.style.setProperty('--lyrics-song-info-height', `${Math.round(songInfoHeight)}px`);
+    setStylePropertyIfChanged(root, '--lyrics-song-info-height', `${Math.round(songInfoHeight)}px`);
     const isCenter = !!layoutContainer?.classList.contains('position-center');
     const reservedHeight = isCenter
         ? (songInfoHeight + controlsHeight + 96)
         : 96;
     const safeMaxHeight = Math.max(180, Math.floor(viewportHeight - reservedHeight));
-    root.style.setProperty('--lyrics-center-max-height', `${safeMaxHeight}px`);
+    setStylePropertyIfChanged(root, '--lyrics-center-max-height', `${safeMaxHeight}px`);
 }
 
 function scheduleViewportSync() {
@@ -858,21 +873,16 @@ function applyLyricsMaxWidth(nextWidthVw) {
     })();
     const minWidthVw = (minWidthPx / availableWidthPx) * 100;
 
-    root.style.setProperty('--lyrics-available-width', `${Math.round(availableWidthPx)}px`);
-    if (layoutContainer) {
-        layoutContainer.style.setProperty('--lyrics-available-width', `${Math.round(availableWidthPx)}px`);
-    }
-    root.style.setProperty('--lyrics-min-width-px', `${Math.round(minWidthPx)}px`);
-    if (layoutContainer) {
-        layoutContainer.style.setProperty('--lyrics-min-width-px', `${Math.round(minWidthPx)}px`);
-    }
+    setStylePropertyIfChanged(root, '--lyrics-available-width', `${Math.round(availableWidthPx)}px`);
+    setStylePropertyIfChanged(layoutContainer, '--lyrics-available-width', `${Math.round(availableWidthPx)}px`);
+    setStylePropertyIfChanged(root, '--lyrics-min-width-px', `${Math.round(minWidthPx)}px`);
+    setStylePropertyIfChanged(layoutContainer, '--lyrics-min-width-px', `${Math.round(minWidthPx)}px`);
+
     if (useMobileSizing) {
         currentLyricsMaxWidthVw = mobileMaxWidthVw;
-        root.style.setProperty('--lyrics-max-width', `${mobileMaxWidthVw}%`);
-        root.style.setProperty('--lyrics-max-width-px', `${Math.round((availableWidthPx * mobileMaxWidthVw) / 100)}px`);
-        if (layoutContainer) {
-            layoutContainer.style.setProperty('--lyrics-max-width-px', `${Math.round((availableWidthPx * mobileMaxWidthVw) / 100)}px`);
-        }
+        setStylePropertyIfChanged(root, '--lyrics-max-width', `${mobileMaxWidthVw}%`);
+        setStylePropertyIfChanged(root, '--lyrics-max-width-px', `${Math.round((availableWidthPx * mobileMaxWidthVw) / 100)}px`);
+        setStylePropertyIfChanged(layoutContainer, '--lyrics-max-width-px', `${Math.round((availableWidthPx * mobileMaxWidthVw) / 100)}px`);
         return;
     }
 
@@ -882,11 +892,9 @@ function applyLyricsMaxWidth(nextWidthVw) {
         Math.min(configuredMaxWidthVw, Number.isFinite(parsed) ? parsed : configuredMaxWidthVw)
     );
     currentLyricsMaxWidthVw = clamped;
-    root.style.setProperty('--lyrics-max-width', `${clamped}%`);
-    root.style.setProperty('--lyrics-max-width-px', `${Math.round((availableWidthPx * clamped) / 100)}px`);
-    if (layoutContainer) {
-        layoutContainer.style.setProperty('--lyrics-max-width-px', `${Math.round((availableWidthPx * clamped) / 100)}px`);
-    }
+    setStylePropertyIfChanged(root, '--lyrics-max-width', `${clamped}%`);
+    setStylePropertyIfChanged(root, '--lyrics-max-width-px', `${Math.round((availableWidthPx * clamped) / 100)}px`);
+    setStylePropertyIfChanged(layoutContainer, '--lyrics-max-width-px', `${Math.round((availableWidthPx * clamped) / 100)}px`);
 }
 
 function initLyricsWidthBoundsObserver() {
@@ -1014,12 +1022,13 @@ function applyLyricSizing({ recenter = true } = {}) {
     if (applyLyricSizingRaf) cancelAnimationFrame(applyLyricSizingRaf);
     applyLyricSizingRaf = requestAnimationFrame(() => {
         applyLyricSizingRaf = null;
-        const lineHeightRatio = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lyric-line-height-ratio')) || 0.5;
-        document.documentElement.style.setProperty('--lyric-font-size', `${effectiveFontSize}px`, cssPriority);
-        document.documentElement.style.setProperty('--lyric-line-height', `${lineHeight}px`, cssPriority);
-        document.documentElement.style.setProperty('--lyric-line-height-actual', `${Math.round(lineHeight * lineHeightRatio)}px`, cssPriority);
-        document.documentElement.style.setProperty('--lyrics-line-outer-gap', `${outerGap}px`, cssPriority);
-        document.documentElement.style.setProperty('--lyric-romanized-size', `${romanizedSize}px`, cssPriority);
+        const root = document.documentElement;
+        const lineHeightRatio = parseFloat(getComputedStyle(root).getPropertyValue('--lyric-line-height-ratio')) || 0.5;
+        setStylePropertyIfChanged(root, '--lyric-font-size', `${effectiveFontSize}px`, cssPriority);
+        setStylePropertyIfChanged(root, '--lyric-line-height', `${lineHeight}px`, cssPriority);
+        setStylePropertyIfChanged(root, '--lyric-line-height-actual', `${Math.round(lineHeight * lineHeightRatio)}px`, cssPriority);
+        setStylePropertyIfChanged(root, '--lyrics-line-outer-gap', `${outerGap}px`, cssPriority);
+        setStylePropertyIfChanged(root, '--lyric-romanized-size', `${romanizedSize}px`, cssPriority);
         syncCenterViewportMaxHeight();
 
         if (recenter) {

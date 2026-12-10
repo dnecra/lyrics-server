@@ -4,7 +4,6 @@ import { fetchLyrics, updateLyricsDisplay } from './lyric.js';
 import { refreshLyricDynamicTheme } from './lyric-dynamic-theme.js?v=2';
 
 const FALLBACK_ALBUM_COVER_SRC = '/icons/album-cover-placeholder.png';
-const LOCAL_PROGRESS_INTERVAL_MS = 250;
 
 function getLyricsSongInfoElements() {
     return {
@@ -218,9 +217,9 @@ function replayAmbientBgReveal(ambientBg) {
 }
 
 function stopProgressTracking() {
-    if (state.progressTimer) {
-        clearInterval(state.progressTimer);
-        state.progressTimer = null;
+    if (state.progressRaf) {
+        cancelAnimationFrame(state.progressRaf);
+        state.progressRaf = null;
     }
 }
 
@@ -268,21 +267,32 @@ function startProgressTracking(songData) {
 
     if (state.currentSongData.isPaused) return;
 
-    state.progressTimer = setInterval(() => {
-        if (!state.currentSongData || state.currentSongData.isPaused) return;
+    // rAF keeps updates aligned with paint (and pauses automatically when the
+    // window is hidden), unlike the old 250 ms setInterval.
+    const tick = () => {
+        const song = state.currentSongData;
+        if (!song || song.isPaused) {
+            state.progressRaf = null;
+            return;
+        }
+        state.progressRaf = requestAnimationFrame(tick);
 
         const now = Date.now();
-        const duration = Number(state.currentSongData.songDuration) || 0;
+        const duration = Number(song.songDuration) || 0;
         let nextElapsed = getEstimatedElapsedSeconds(now);
 
-        if (duration > 0 && nextElapsed > duration) {
-            nextElapsed = duration;
+        if (duration > 0 && nextElapsed >= duration) {
+            song.elapsedSeconds = duration;
+            updateLyricsDisplay(duration);
             stopProgressTracking();
+            return;
         }
 
-        state.currentSongData.elapsedSeconds = nextElapsed;
+        song.elapsedSeconds = nextElapsed;
         updateLyricsDisplay(nextElapsed);
-    }, LOCAL_PROGRESS_INTERVAL_MS);
+    };
+
+    state.progressRaf = requestAnimationFrame(tick);
 }
 
 // ---------------------------------------------------------------------------
