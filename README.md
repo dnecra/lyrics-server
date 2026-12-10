@@ -140,6 +140,17 @@ Observed message types:
 - `playback_updated`
 - `lyrics_updated`
 
+## Lyrics Lookup
+
+LRCLib is the primary provider. Musixmatch is consulted as a fallback when
+LRCLib returns no synced lyrics (or no lyrics at all). The Musixmatch client:
+
+- refreshes its user token when the API rejects it
+- retries transient HTTP/network failures with backoff
+- de-duplicates concurrent lookups for the same song
+- caches results briefly (including short-lived negative results)
+- backs off temporarily after repeated failures
+
 ## Environment Variables
 
 Common runtime variables:
@@ -167,6 +178,19 @@ Romanization tuning:
 Translation cache tuning:
 
 - `TRANSLATION_INMEMORY_MAX_ENTRIES`
+
+Musixmatch fallback tuning:
+
+- `MUSIXMATCH_TOKEN_TTL_MS`
+- `MUSIXMATCH_REQUEST_TIMEOUT_MS`
+- `MUSIXMATCH_MAX_ATTEMPTS`
+- `MUSIXMATCH_RETRY_BASE_DELAY_MS`
+- `MUSIXMATCH_RESULT_CACHE_TTL_MS`
+- `MUSIXMATCH_NEGATIVE_CACHE_TTL_MS`
+- `MUSIXMATCH_CACHE_MAX_ENTRIES`
+- `MUSIXMATCH_CIRCUIT_FAILURE_THRESHOLD`
+- `MUSIXMATCH_CIRCUIT_COOLDOWN_MS`
+- `MUSIXMATCH_DURATION_TOLERANCE_SECONDS`
 
 Logging and cache throttling:
 
