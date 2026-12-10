@@ -164,6 +164,10 @@ Romanization tuning:
 - `ROMANIZATION_FORCE_GC_AFTER_UNLOAD`
 - `ROMANIZATION_INMEMORY_MAX_ENTRIES`
 
+Translation cache tuning:
+
+- `TRANSLATION_INMEMORY_MAX_ENTRIES`
+
 Logging and cache throttling:
 
 - `LOG_REPEAT_TTL`

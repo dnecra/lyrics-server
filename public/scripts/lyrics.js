@@ -590,29 +590,32 @@ function syncLyricsViewportHeight() {
     const lyricsContainer = document.getElementById('lyrics-container');
     if (!lyricsContainer) return;
 
-    const visibleLines = parseFloat(getComputedStyle(root).getPropertyValue('--lyrics-visible-lines')) || 3;
-    const allLines = Array.from(lyricsContainer.querySelectorAll('#synced-lyrics .lyric-line, #plain-lyrics .lyric-line'))
-        .filter((line) => line && line.getClientRects().length > 0);
+    // Read every value first, then write, to avoid layout thrashing.
     const rootStyles = getComputedStyle(root);
-
-    // Measure actual rendered row height to avoid stale CSS var values/cropping after zoom.
-    const measuredRowHeights = allLines
-        .slice(0, 12)
-        .map((line) => {
-            const styles = getComputedStyle(line);
-            const marginTop = parseFloat(styles.marginTop) || 0;
-            const marginBottom = parseFloat(styles.marginBottom) || 0;
-            const rectHeight = line.getBoundingClientRect().height || 0;
-            return rectHeight + Math.max(0, marginTop) + Math.max(0, marginBottom);
-        })
-        .filter((value) => Number.isFinite(value) && value > 0);
-
+    const visibleLines = parseFloat(rootStyles.getPropertyValue('--lyrics-visible-lines')) || 3;
     const fallbackLineHeight = parseFloat(rootStyles.getPropertyValue('--lyric-line-height')) || 40;
     const fallbackGap = parseFloat(rootStyles.getPropertyValue('--lyrics-line-gap'))
         || parseFloat(rootStyles.getPropertyValue('--lyrics-line-outer-gap'))
         || 16;
+    const allLines = Array.from(lyricsContainer.querySelectorAll('#synced-lyrics .lyric-line, #plain-lyrics .lyric-line'))
+        .filter((line) => line && line.getClientRects().length > 0);
+
+    // Measure actual rendered row height to avoid stale CSS var values/cropping after zoom.
+    const measuredRowHeights = allLines
+        .slice(0, 12)
+        .map((line) => line.getBoundingClientRect().height || 0)
+        .filter((value) => Number.isFinite(value) && value > 0);
+
+    // Row margins are uniform, so one computed-style read is enough.
+    let rowGap = fallbackGap;
+    if (allLines[0]) {
+        const firstLineStyles = getComputedStyle(allLines[0]);
+        rowGap = Math.max(0, parseFloat(firstLineStyles.marginTop) || 0)
+            + Math.max(0, parseFloat(firstLineStyles.marginBottom) || 0);
+    }
+
     const singleRowHeight = measuredRowHeights.length > 0
-        ? Math.max(...measuredRowHeights)
+        ? Math.max(...measuredRowHeights) + rowGap
         : (fallbackLineHeight + fallbackGap);
     const viewportHeight = Math.max(1, Math.round(singleRowHeight * visibleLines));
     root.style.setProperty('--lyrics-viewport-height', `${viewportHeight}px`);
@@ -835,13 +838,13 @@ function scheduleWheelResizeActiveLineFreeze(index) {
 function applyLyricsMaxWidth(nextWidthVw) {
     const viewportWidth = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
     const root = document.documentElement;
+    const rootStyles = getComputedStyle(root);
     const layoutContainer = document.getElementById('layout-container');
     const boundsElement = getLyricsWidthBoundsElement();
     const boundsRect = getLyricsWidthBoundsRect();
     const availableWidthPx = boundsElement && boundsElement !== document.documentElement
         ? Math.max(20, Math.round(Number(boundsRect?.width) || viewportWidth))
         : (() => {
-            const rootStyles = getComputedStyle(document.documentElement);
             const cornerLeftPx = parseFloat(rootStyles.getPropertyValue('--lyrics-corner-left')) || 0;
             const cornerRightPx = parseFloat(rootStyles.getPropertyValue('--lyrics-corner-right')) || 0;
             return Math.max(20, viewportWidth - cornerLeftPx - cornerRightPx);
@@ -850,7 +853,7 @@ function applyLyricsMaxWidth(nextWidthVw) {
     const configuredMaxWidthVw = getConfiguredLyricsMaxWidthVw();
     const mobileMaxWidthVw = 90;
     const minWidthPx = (() => {
-        const raw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lyrics-min-width-px'));
+        const raw = parseFloat(rootStyles.getPropertyValue('--lyrics-min-width-px'));
         return Number.isFinite(raw) && raw > 0 ? raw : 128;
     })();
     const minWidthVw = (minWidthPx / availableWidthPx) * 100;

@@ -281,12 +281,6 @@ function shouldShowLineForDisplayMode(mode, currentIndex, lineIndex) {
     return true;
 }
 
-function reorderFixedModeVisibleLines(mode, currentIndex, lines) {
-    if (!Array.isArray(lines) || lines.length === 0) return;
-    if (!Number.isFinite(currentIndex) || currentIndex < 0) return;
-    if (mode === 'scroll' || mode === 'fixed-1') return;
-}
-
 function restoreNaturalLyricDomOrder(lines) {
     if (!Array.isArray(lines) || lines.length === 0) return;
     const parent = lines[0]?.parentElement;
@@ -647,14 +641,15 @@ export function addRomanizedText(lineElement, romanizedText) {
     const wordParts = parts.filter(part => !/^\s+$/.test(part));
     const staggerSeconds = getWordStaggerSeconds(wordParts.length, { romanized: true });
 
+    let wordIndex = 0;
     parts.forEach(part => {
         if (/^\s+$/.test(part)) {
             romanizedSpan.appendChild(document.createTextNode(part));
         } else {
             const w = document.createElement('span');
             w.className = 'lyric-word romanized-word';
-            const wordIndex = romanizedSpan.querySelectorAll('.romanized-word').length;
             const delay = wordIndex * staggerSeconds;
+            wordIndex += 1;
             w.style.transitionDelay = `${delay}s`;
             w.style.animationDelay = `${delay}s`;
             w.textContent = part;
@@ -704,14 +699,15 @@ export function addLyricTranslation(lineElement, translationText) {
         return;
     }
 
+    let wordIndex = 0;
     parts.forEach(part => {
         if (/^\s+$/.test(part)) {
             translationSpan.appendChild(document.createTextNode(part));
         } else {
             const w = document.createElement('span');
             w.className = 'lyric-word translation-word';
-            const wordIndex = translationSpan.querySelectorAll('.translation-word').length;
             const delay = wordIndex * staggerSeconds;
+            wordIndex += 1;
             w.style.transitionDelay = `${delay}s`;
             w.style.animationDelay = `${delay}s`;
             w.textContent = part;
@@ -1035,7 +1031,6 @@ export function updateLyricsDisplay(currentTime, options = {}) {
         scheduleLeavingCurrentRelease(pendingLeavingCurrentLines);
 
         if (displayMode !== 'scroll') {
-            reorderFixedModeVisibleLines(displayMode, currentIndex, lines);
             if (shouldAnimateActiveLine) {
                 queueActivatingCurrentCleanup(lines);
             }
@@ -1107,6 +1102,7 @@ function buildWordAnimatedLine(text, {
         wordContainer = document.createElement('span');
         wordContainer.className = 'lyric-words';
 
+        let wordIndex = 0;
         words.forEach(part => {
             if (/^\s+$/.test(part)) {
                 wordContainer.appendChild(document.createTextNode(part));
@@ -1114,8 +1110,8 @@ function buildWordAnimatedLine(text, {
             }
             const wordSpan = document.createElement('span');
             wordSpan.className = 'lyric-word';
-            const wordIndex = wordContainer.querySelectorAll('.lyric-word').length;
             const delay = wordIndex * staggerSeconds;
+            wordIndex += 1;
             wordSpan.style.transitionDelay = `${delay}s`;
             wordSpan.style.animationDelay = `${delay}s`;
             wordSpan.textContent = part;

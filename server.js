@@ -1,16 +1,18 @@
 const { Hono } = require('hono');
 const { cors } = require('hono/cors');
-const http = require('http');
+const { serve } = require('@hono/node-server');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const fs = require('fs');
 const fsp = fs.promises;
+const { Readable } = require('stream');
+const zlib = require('zlib');
 const WebSocket = require('ws');
-const { WritableStream } = require('stream/web');
 const { spawn } = require('child_process');
 
 const { logEvent } = require('./lib/logger');
+const { normalizeExcludedLanguageCodes } = require('./lib/text-utils');
 const {
     loadLyricsCacheFromDisk,
     fetchLyrics,
@@ -41,23 +43,28 @@ const MIME_TYPES = {
     '.webm': 'audio/webm'
 };
 
+const COMPRESSIBLE_EXTENSIONS = new Set([
+    '.html', '.css', '.js', '.json', '.webmanifest', '.svg'
+]);
+const STATIC_COMPRESSION_MIN_BYTES = 1024;
+const LYRICS_HTML_PATH = path.join(PUBLIC_DIR, 'lyrics.html');
+
+let lyricsHtmlTemplatePromise = null;
+function readLyricsHtmlTemplate() {
+    if (!lyricsHtmlTemplatePromise) {
+        lyricsHtmlTemplatePromise = fsp.readFile(LYRICS_HTML_PATH, 'utf8').catch((error) => {
+            lyricsHtmlTemplatePromise = null;
+            throw error;
+        });
+    }
+    return lyricsHtmlTemplatePromise;
+}
+
 app.use('*', cors());
 
 const clients = new Set();
 let latestSongData = null;
 let sharedTranslationExcludedLanguages = [];
-
-function normalizeExcludedLanguageCodes(value) {
-    const values = Array.isArray(value)
-        ? value
-        : String(value || '')
-            .split(/[,\s]+/g)
-            .filter(Boolean);
-
-    return Array.from(new Set(values
-        .map((entry) => String(entry || '').trim().toLowerCase())
-        .filter(Boolean)));
-}
 
 async function readJsonFileSafe(filePath) {
     try {
@@ -76,8 +83,7 @@ async function buildLyricsVariantHtmlFromTemplate({
     stylesheetHref,
     scriptHrefs = []
 }) {
-    const lyricsHtmlPath = path.join(PUBLIC_DIR, 'lyrics.html');
-    let html = await fsp.readFile(lyricsHtmlPath, 'utf8');
+    let html = await readLyricsHtmlTemplate();
 
     html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`);
     html = html.replace(
@@ -110,18 +116,26 @@ async function buildLyricsVariantHtmlFromTemplate({
     return html;
 }
 
+let welcomeHtmlPromise = null;
 async function buildWelcomeHtmlFromLyricsTemplate() {
-    return buildLyricsVariantHtmlFromTemplate({
-        title: 'Welcome!',
-        stylesheetHref: '/welcome/welcome-tour.css',
-        scriptHrefs: [
-            '/welcome/welcome-song.js',
-            '/welcome/welcome-tour.js'
-        ]
-    });
+    if (!welcomeHtmlPromise) {
+        welcomeHtmlPromise = buildLyricsVariantHtmlFromTemplate({
+            title: 'Welcome!',
+            stylesheetHref: '/welcome/welcome-tour.css',
+            scriptHrefs: [
+                '/welcome/welcome-song.js',
+                '/welcome/welcome-tour.js'
+            ]
+        }).catch((error) => {
+            welcomeHtmlPromise = null;
+            throw error;
+        });
+    }
+    return welcomeHtmlPromise;
 }
 
 function broadcast(data) {
+    if (clients.size === 0) return;
     const message = JSON.stringify(data);
     for (const client of clients) {
         if (client.readyState === WebSocket.OPEN) {
@@ -331,7 +345,7 @@ app.get('/api/v1/welcome-sample', async (c) => {
 
 app.get('/lyrics', async (c) => {
     try {
-        const html = await fsp.readFile(path.join(PUBLIC_DIR, 'lyrics.html'), 'utf8');
+        const html = await readLyricsHtmlTemplate();
         return c.html(html);
     } catch (error) {
         console.error('Error serving lyrics.html:', error);
@@ -351,6 +365,32 @@ app.get('/welcome', async (c) => {
 
 app.get('/', (c) => c.redirect('/lyrics'));
 
+function pickContentEncoding(acceptEncoding) {
+    const value = String(acceptEncoding || '').toLowerCase();
+    if (/\bbr\b/.test(value)) return 'br';
+    if (/\bgzip\b/.test(value)) return 'gzip';
+    return null;
+}
+
+function buildStaticEtag(stats) {
+    return `W/"${stats.size.toString(16)}-${Math.floor(stats.mtimeMs).toString(16)}"`;
+}
+
+function createStaticFileStream(filePath, encoding) {
+    const source = fs.createReadStream(filePath);
+    if (encoding === 'br') {
+        return source.pipe(zlib.createBrotliCompress({
+            params: {
+                [zlib.constants.BROTLI_PARAM_QUALITY]: 5
+            }
+        }));
+    }
+    if (encoding === 'gzip') {
+        return source.pipe(zlib.createGzip({ level: 6 }));
+    }
+    return source;
+}
+
 app.get('*', async (c) => {
     try {
         const url = new URL(c.req.url);
@@ -360,8 +400,12 @@ app.get('*', async (c) => {
 
         const relativePath = decodeURIComponent(url.pathname).replace(/^\/+/, '');
         const requestedPath = path.resolve(PUBLIC_DIR, relativePath);
-
-        if (!requestedPath.startsWith(PUBLIC_DIR)) {
+        const relativeToPublic = path.relative(PUBLIC_DIR, requestedPath);
+        if (
+            relativeToPublic === '..'
+            || relativeToPublic.startsWith(`..${path.sep}`)
+            || path.isAbsolute(relativeToPublic)
+        ) {
             return c.text('Forbidden', 403);
         }
 
@@ -371,81 +415,62 @@ app.get('*', async (c) => {
         }
 
         const ext = path.extname(requestedPath).toLowerCase();
-        const file = await fsp.readFile(requestedPath);
+        const isCompressible = COMPRESSIBLE_EXTENSIONS.has(ext) && stats.size >= STATIC_COMPRESSION_MIN_BYTES;
+        const encoding = isCompressible ? pickContentEncoding(c.req.header('accept-encoding')) : null;
+        const etag = buildStaticEtag(stats);
+
+        c.header('ETag', etag);
+        c.header('Last-Modified', stats.mtime.toUTCString());
+        // ETag revalidation keeps local reloads cheap without pinning stale
+        // assets in the browser during development.
+        c.header('Cache-Control', 'no-cache');
+        c.header('X-Content-Type-Options', 'nosniff');
         c.header('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
-        return c.body(file);
+        if (isCompressible) {
+            c.header('Vary', 'Accept-Encoding');
+        }
+        if (encoding) {
+            c.header('Content-Encoding', encoding);
+        }
+
+        const ifNoneMatch = c.req.header('if-none-match');
+        if (ifNoneMatch && ifNoneMatch.split(',').some((value) => value.trim() === etag)) {
+            return c.body(null, 304);
+        }
+
+        const ifModifiedSince = c.req.header('if-modified-since');
+        if (ifModifiedSince) {
+            const sinceMs = Date.parse(ifModifiedSince);
+            if (Number.isFinite(sinceMs) && sinceMs >= Math.floor(stats.mtimeMs / 1000) * 1000) {
+                return c.body(null, 304);
+            }
+        }
+
+        if (c.req.method === 'HEAD') {
+            if (!encoding) {
+                c.header('Content-Length', String(stats.size));
+            }
+            return c.body(null, 200);
+        }
+
+        if (!encoding) {
+            c.header('Content-Length', String(stats.size));
+        }
+
+        return c.body(Readable.toWeb(createStaticFileStream(requestedPath, encoding)));
     } catch (_) {
         return c.notFound();
     }
 });
 
-function createNodeRequest(req) {
-    const protocol = req.socket.encrypted ? 'https' : 'http';
-    const host = req.headers.host || '127.0.0.1';
-    const url = `${protocol}://${host}${req.url}`;
-
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(req.headers)) {
-        if (value === undefined) continue;
-        if (Array.isArray(value)) {
-            for (const entry of value) {
-                if (entry !== undefined) {
-                    headers.append(key, entry);
-                }
-            }
-        } else {
-            headers.set(key, value);
-        }
-    }
-
-    const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-    const init = {
-        method: req.method,
-        headers,
-        body: hasBody ? req : undefined
-    };
-
-    if (hasBody) {
-        init.duplex = 'half';
-    }
-
-    return new Request(url, init);
-}
-
-const server = http.createServer((req, res) => {
-    app.fetch(createNodeRequest(req))
-        .then((response) => {
-            const responseHeaders = Object.fromEntries(response.headers.entries());
-            res.writeHead(response.status, responseHeaders);
-
-            if (!response.body) {
-                res.end();
-                return;
-            }
-
-            response.body.pipeTo(new WritableStream({
-                write(chunk) {
-                    res.write(Buffer.from(chunk));
-                },
-                close() {
-                    res.end();
-                },
-                abort(err) {
-                    console.error('Response stream aborted:', err);
-                    res.end();
-                }
-            })).catch((error) => {
-                console.error('Error piping response:', error);
-                res.end();
-            });
-        })
-        .catch((error) => {
-            console.error('Error handling request:', error);
-            if (!res.headersSent) {
-                res.writeHead(500, { 'Content-Type': 'text/plain' });
-            }
-            res.end('Internal Server Error');
-        });
+const server = serve({
+    fetch: app.fetch,
+    port: Number(PORT) || 1312
+}, () => {
+    logEvent('success', 'SERVER', `Lyrics server running on http://127.0.0.1:${PORT}/lyrics`);
+    const helperSource = process.pkg ? 'embedded asset' : resolveSmtcHelperPath();
+    logEvent('info', 'SERVER', `SMTC helper source: ${helperSource}`);
+    startSmtcBridge();
 });
 
 const wss = new WebSocket.Server({ server });
@@ -571,7 +596,13 @@ function maybeBroadcastSongUpdate(songData) {
         isPaused: !!guardedSongData.isPaused
     };
 
-    const snapshotChanged = JSON.stringify(comparable) !== JSON.stringify(lastSongSnapshot);
+    const snapshotChanged = !lastSongSnapshot
+        || lastSongSnapshot.videoId !== comparable.videoId
+        || lastSongSnapshot.title !== comparable.title
+        || lastSongSnapshot.artist !== comparable.artist
+        || lastSongSnapshot.album !== comparable.album
+        || lastSongSnapshot.imageSrc !== comparable.imageSrc
+        || lastSongSnapshot.isPaused !== comparable.isPaused;
     if (snapshotChanged) {
         lastSongSnapshot = comparable;
         broadcast({ type: 'song_updated', data: guardedSongData });
@@ -796,10 +827,3 @@ function startSmtcBridge() {
 }
 
 loadLyricsCacheFromDisk().catch(() => {});
-
-server.listen(PORT, () => {
-    logEvent('success', 'SERVER', `Lyrics server running on http://127.0.0.1:${PORT}/lyrics`);
-    const helperSource = process.pkg ? 'embedded asset' : resolveSmtcHelperPath();
-    logEvent('info', 'SERVER', `SMTC helper source: ${helperSource}`);
-    startSmtcBridge();
-});
