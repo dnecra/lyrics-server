@@ -87,13 +87,30 @@ jobs:
     - name: Install build dependency
       run: npm ci
 
+    - name: Ensure 7-Zip is available
+      shell: powershell
+      run: |
+        if (-not (Get-Command 7z -ErrorAction SilentlyContinue)) {
+          choco install 7zip -y
+        }
+        if (-not (Get-Command 7z -ErrorAction SilentlyContinue)) {
+          throw '7-Zip is not available on PATH'
+        }
+
     - name: Build Windows executable
       shell: powershell
       run: |
         $ErrorActionPreference = 'Stop'
         npm run build
         if ($LASTEXITCODE -ne 0) { throw 'Executable build failed' }
-        Get-Item 'dist/lyrics-server.exe' | Select-Object Name, Length | Format-Table -AutoSize
+        Push-Location 'dist'
+        try {
+          7z a -t7z -mx=9 lyrics-smtc-x64.7z lyrics-smtc-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw '7-Zip archive creation failed' }
+        } finally {
+          Pop-Location
+        }
+        Get-Item 'dist/lyrics-smtc-x64.exe', 'dist/lyrics-smtc-x64.7z' | Select-Object Name, Length | Format-Table -AutoSize
 
     - name: Create GitHub release
       uses: softprops/action-gh-release@v2
@@ -101,4 +118,5 @@ jobs:
         tag_name: ${{ steps.version.outputs.tag }}
         name: ${{ steps.version.outputs.tag }}
         files: |
-          dist/lyrics-server.exe
+          dist/lyrics-smtc-x64.exe
+          dist/lyrics-smtc-x64.7z

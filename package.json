@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "build": "pkg . --targets node24-win-x64 --output dist/lyrics-server.exe"
+    "build": "pkg . --targets node24-win-x64 --output dist/lyrics-smtc-x64.exe"
   },
   "devDependencies": {
     "@yao-pkg/pkg": "^6.26.3"
