@@ -142,3 +142,4 @@ dist
 .yarn/install-state.gz
 .pnp.*
 tools/smtc-bridge-cs/SmtcBridge.csproj.lscache
+package-lock.json

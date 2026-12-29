@@ -3,8 +3,18 @@
   "version": "1.4.0",
   "description": "A minimal server for the Floating Lyrics migration page",
   "main": "server.js",
+  "bin": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "build": "pkg . --targets node24-win-x64 --output dist/lyrics-server.exe"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^6.26.3"
+  },
+  "pkg": {
+    "assets": [
+      "public/**/*"
+    ]
   }
 }

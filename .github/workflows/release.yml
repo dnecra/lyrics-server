@@ -78,15 +78,22 @@ jobs:
         git tag $tag
         git push origin $tag
 
-    - name: Package server
+    - name: Use Node.js 24
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24.13.0
+        cache: npm
+
+    - name: Install build dependency
+      run: npm ci
+
+    - name: Build Windows executable
       shell: powershell
       run: |
         $ErrorActionPreference = 'Stop'
-        if (-not (Test-Path 'public/index.html')) { throw 'public/index.html is missing' }
-        if (-not (Test-Path 'public/icons/icon.png')) { throw 'public/icons/icon.png is missing' }
-        New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
-        Compress-Archive -Path 'server.js', 'package.json', 'README.md', 'public' -DestinationPath 'dist/lyrics-server.zip' -Force
-        Get-Item 'dist/lyrics-server.zip' | Select-Object Name, Length | Format-Table -AutoSize
+        npm run build
+        if ($LASTEXITCODE -ne 0) { throw 'Executable build failed' }
+        Get-Item 'dist/lyrics-server.exe' | Select-Object Name, Length | Format-Table -AutoSize
 
     - name: Create GitHub release
       uses: softprops/action-gh-release@v2
@@ -94,4 +101,4 @@ jobs:
         tag_name: ${{ steps.version.outputs.tag }}
         name: ${{ steps.version.outputs.tag }}
         files: |
-          dist/lyrics-server.zip
+          dist/lyrics-server.exe
