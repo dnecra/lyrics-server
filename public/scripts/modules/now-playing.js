@@ -373,11 +373,15 @@ function updateLyricsAppUI(data, thumbnailUrl) {
     const ambientBg = document.getElementById('ambient-bg');
     if (!songInfo || !songInfoContent || !titleEl || !artistEl || !cover) return;
 
+    const fixedSongInfo = document.body.dataset.fixedSongInfo === 'true';
+
     const nextThumbnailUrl = (thumbnailUrl || '').toString().trim();
     const currentAppliedThumbnailUrl = (cover.dataset.appliedImageSrc || '').trim();
     const currentAmbientThumbnailUrl = (ambientBg?.dataset.appliedImageSrc || '').trim();
     const wasLoaded = songInfo.classList.contains('loaded');
-    const nextContentKey = buildSongInfoContentKey(data.title, data.artist);
+    const nextContentKey = fixedSongInfo
+        ? buildSongInfoContentKey(titleEl.textContent, artistEl.textContent)
+        : buildSongInfoContentKey(data.title, data.artist);
     const currentContentKey =
         songInfo.dataset.contentKey ||
         buildSongInfoContentKey(titleEl.textContent, artistEl.textContent);
@@ -395,8 +399,10 @@ function updateLyricsAppUI(data, thumbnailUrl) {
 
     const contentChanged = currentContentKey !== nextContentKey;
     if (contentChanged) {
-        titleEl.textContent = data.title;
-        artistEl.textContent = data.artist;
+        if (!fixedSongInfo) {
+            titleEl.textContent = data.title;
+            artistEl.textContent = data.artist;
+        }
         applyCoverImage(cover, nextThumbnailUrl);
         songInfo.dataset.contentKey = nextContentKey;
         refreshLyricDynamicTheme({ imageSrc: nextThumbnailUrl });

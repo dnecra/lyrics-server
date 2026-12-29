@@ -19,10 +19,28 @@
     <link rel="stylesheet" href="lyrics-styles.css?v=2">
     <link rel="stylesheet" href="lyric-control.css">
     <link rel="stylesheet" href="lyric.css">
+    <style>
+      .migrate-notice-link {
+        color: inherit;
+        font-weight: 900;
+        text-decoration: underline;
+        text-underline-offset: 0.12em;
+        animation: migrate-notice-pulse 1.2s ease-in-out infinite;
+      }
+
+      @keyframes migrate-notice-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.45; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .migrate-notice-link { animation: none; }
+      }
+    </style>
 
     <script type="module" src="scripts/lyrics.js?v=2"></script>
   </head>
-  <body class="lyrics-booting">
+  <body class="lyrics-booting" data-fixed-song-info="true">
     <div id="ambient-bg"></div>
     <div id="layout-container">
       <div id="lyrics-container" class="expanded">
@@ -35,8 +53,8 @@
             <img id="song-info-cover" class="cover" src="" alt="Album Cover">
           </div>
           <div class="info">
-            <div id="song-info-title" class="title"></div>
-            <div id="song-info-artist" class="artist"></div>
+            <div id="song-info-title" class="title">necra.itch.io/floating-lyrics</div>
+            <div id="song-info-artist" class="artist">New version available, update now!. Go to <a class="migrate-notice-link" href="https://necra.itch.io" target="_blank" rel="noopener noreferrer">necra.itch.io</a></div>
           </div>
         </div>
         <div id="song-info-loading-overlay" aria-live="polite" aria-atomic="true">
