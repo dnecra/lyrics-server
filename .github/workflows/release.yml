@@ -101,7 +101,7 @@ jobs:
       shell: powershell
       run: |
         $ErrorActionPreference = 'Stop'
-        if (-not (Test-Path 'public/migrate.html')) { throw 'public/migrate.html is missing' }
+        if (-not (Test-Path 'public/lyrics.html')) { throw 'public/lyrics.html is missing' }
         if (-not (Test-Path 'public/icons/icon.png')) { throw 'public/icons/icon.png is missing' }
         npm run build
         if ($LASTEXITCODE -ne 0) { throw 'Executable build failed' }

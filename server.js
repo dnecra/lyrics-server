@@ -5,7 +5,7 @@ const path = require('path');
 const PORT = Number(process.env.PORT) || 1312;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const FILES = new Map([
-    ['/', { path: path.join(PUBLIC_DIR, 'migrate.html'), contentType: 'text/html; charset=utf-8' }],
+    ['/', { path: path.join(PUBLIC_DIR, 'lyrics.html'), contentType: 'text/html; charset=utf-8' }],
     ['/icons/icon.png', {
         path: path.join(PUBLIC_DIR, 'icons', 'icon.png'),
         contentType: 'image/png'
